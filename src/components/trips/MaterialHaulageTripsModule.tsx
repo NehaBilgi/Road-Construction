@@ -40,6 +40,7 @@ export interface HaulageTripRecord {
 export interface RoadMaterialCategory {
   id: string;
   name: string;
+  categoryName?: string;
   description: string;
   standardRate: number;
   unit: string;
@@ -84,7 +85,8 @@ export interface VendorAdvanceRecord {
 
 const STORAGE_HAULAGE_KEY = 'CONSTRUCTION_PRO_HAULAGE_TRIPS_V2';
 const STORAGE_COMPAT_TRIPS_KEY = 'CONSTRUCTION_PRO_TRIPS_V1';
-const STORAGE_ROAD_CATS_KEY = 'CONSTRUCTION_PRO_ROAD_CATEGORIES_V1';
+// Synced directly with CategoriesModule
+const STORAGE_CATEGORIES_MODULE_ROAD_KEY = 'CONSTRUCTION_PRO_CATEGORIES_ROAD_V2';
 const STORAGE_VENDORS_KEY = 'CONSTRUCTION_PRO_VENDOR_NAMES_V1';
 const STORAGE_VENDOR_ADVANCES_KEY = 'CONSTRUCTION_PRO_VENDOR_ADVANCES_V1';
 const STORAGE_FLEET_KEY = 'CONSTRUCTION_PRO_FLEET_VEHICLES_V1';
@@ -106,6 +108,43 @@ const INITIAL_ROAD_CATEGORIES: RoadMaterialCategory[] = [
   { id: 'RCAT-03', name: 'Dense Bituminous Macadam (DBM)', description: 'Structural layer in flexible pavements', standardRate: 5500, unit: 'Brass' },
   { id: 'RCAT-04', name: 'Bituminous Concrete (BC)', description: 'High quality wearing course finish', standardRate: 6000, unit: 'Brass' }
 ];
+
+// Reads materials & per-brass rates saved in CategoriesModule
+const loadRoadMaterialsFromCategories = (): RoadMaterialCategory[] => {
+  try {
+    const saved = localStorage.getItem(STORAGE_CATEGORIES_MODULE_ROAD_KEY);
+    if (!saved) return INITIAL_ROAD_CATEGORIES;
+
+    const parsedCategories = JSON.parse(saved);
+    if (!Array.isArray(parsedCategories)) return INITIAL_ROAD_CATEGORIES;
+
+    const extractedMaterials: RoadMaterialCategory[] = [];
+
+    parsedCategories.forEach((cat: any) => {
+      if (Array.isArray(cat.materials) && cat.materials.length > 0) {
+        cat.materials.forEach((mat: any) => {
+          if (mat.materialName) {
+            extractedMaterials.push({
+              id: mat.id || `${cat.id}-${mat.materialName}`,
+              name: mat.materialName,
+              categoryName: cat.name,
+              description: cat.type || cat.name || '',
+              standardRate: Number(mat.ratePerBrass) || 0,
+              unit: 'Brass'
+            });
+          }
+        });
+      }
+    });
+
+    return extractedMaterials.length > 0 ? extractedMaterials : INITIAL_ROAD_CATEGORIES;
+  } catch {
+    return INITIAL_ROAD_CATEGORIES;
+  }
+};
+
+const formatCategoryLabel = (c: RoadMaterialCategory) =>
+  `${c.name} (₹${c.standardRate}/${c.unit})`;
 
 const formatDateDMY = (dateStr: string) => {
   if (!dateStr) return '';
@@ -206,14 +245,9 @@ export const MaterialHaulageTripsModule: React.FC = () => {
     }
   });
 
-  const [categories, setCategories] = useState<RoadMaterialCategory[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_ROAD_CATS_KEY);
-      return saved ? JSON.parse(saved) : INITIAL_ROAD_CATEGORIES;
-    } catch {
-      return INITIAL_ROAD_CATEGORIES;
-    }
-  });
+  const [categories, setCategories] = useState<RoadMaterialCategory[]>(() =>
+    loadRoadMaterialsFromCategories()
+  );
 
   const [savedVendors, setSavedVendors] = useState<string[]>(() => {
     try {
@@ -233,14 +267,15 @@ export const MaterialHaulageTripsModule: React.FC = () => {
     }
   });
 
-  // Cross-tab & Cross-module real-time sync
+  // Cross-tab & Cross-module real-time sync (Advances + CategoriesModule materials/rates)
   useEffect(() => {
     const handleStorageChange = () => {
       try {
         const savedAdv = localStorage.getItem(STORAGE_VENDOR_ADVANCES_KEY);
         if (savedAdv) setAdvances(JSON.parse(savedAdv));
+        setCategories(loadRoadMaterialsFromCategories());
       } catch (e) {
-        console.error('Failed refreshing advances', e);
+        console.error('Failed refreshing synced storage', e);
       }
     };
     window.addEventListener('storage', handleStorageChange);
@@ -281,9 +316,7 @@ export const MaterialHaulageTripsModule: React.FC = () => {
   const [tempSupplierEditVal, setTempSupplierEditVal] = useState('');
   const supplierDropdownRef = useRef<HTMLDivElement>(null);
 
-  const defaultCategory = categories[0]
-    ? `${categories[0].name} (₹${categories[0].standardRate}/${categories[0].unit})`
-    : '';
+  const defaultCategory = categories[0] ? formatCategoryLabel(categories[0]) : '';
 
   const [materialName, setMaterialName] = useState(defaultCategory);
 
@@ -298,6 +331,12 @@ export const MaterialHaulageTripsModule: React.FC = () => {
   }, [fleetVehicles, vehicleNumber]);
 
   const isSelectedVehicleRented = selectedVehicleObj?.ownershipType === 'rented' || Boolean(ownerName.trim());
+
+  // Helper to get active material's standard rate
+  const getSelectedMaterialRate = (formattedMatName: string, catList: RoadMaterialCategory[]) => {
+    const found = catList.find((c) => formatCategoryLabel(c) === formattedMatName);
+    return found ? found.standardRate : catList[0]?.standardRate || 1500;
+  };
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -315,7 +354,7 @@ export const MaterialHaulageTripsModule: React.FC = () => {
 
   const handleMaterialChange = (selectedFormattedName: string) => {
     setMaterialName(selectedFormattedName);
-    const found = categories.find((c) => `${c.name} (₹${c.standardRate}/${c.unit})` === selectedFormattedName);
+    const found = categories.find((c) => formatCategoryLabel(c) === selectedFormattedName);
     if (found && !isSelectedVehicleRented) {
       setRatePerBrass(found.standardRate);
     }
@@ -483,9 +522,7 @@ export const MaterialHaulageTripsModule: React.FC = () => {
   const matchingAdvances = useMemo(() => {
     const trimmedQuery = searchQuery.trim().toLowerCase();
 
-    // 1. If searching by Owner, Vendor, or Vehicle Number:
     if (trimmedQuery) {
-      // Find if the query matches a vehicle number that belongs to a specific owner
       const matchedVehicles = fleetVehicles.filter(
         (v) => v.vehicleNumber.toLowerCase().includes(trimmedQuery)
       );
@@ -515,7 +552,6 @@ export const MaterialHaulageTripsModule: React.FC = () => {
       });
     }
 
-    // 2. When NO search query is typed, restrict advances ONLY to the active owners present
     const uniqueOwnersInTrips = new Set<string>();
     const uniqueSuppliersInTrips = new Set<string>();
 
@@ -528,7 +564,6 @@ export const MaterialHaulageTripsModule: React.FC = () => {
       if (supp) uniqueSuppliersInTrips.add(supp);
     });
 
-    // If viewing exclusively rented trips of a single owner, show only that owner's advances
     if (uniqueOwnersInTrips.size === 1) {
       const soleOwner = Array.from(uniqueOwnersInTrips)[0];
       return advances.filter((adv) => {
@@ -547,7 +582,6 @@ export const MaterialHaulageTripsModule: React.FC = () => {
       });
     }
 
-    // If viewing a single supplier's records, show only that supplier's advances
     if (uniqueSuppliersInTrips.size === 1 && uniqueOwnersInTrips.size === 0) {
       const soleSupplier = Array.from(uniqueSuppliersInTrips)[0];
       return advances.filter((adv) => {
@@ -566,7 +600,6 @@ export const MaterialHaulageTripsModule: React.FC = () => {
       });
     }
 
-    // Otherwise, match only the payees strictly present in the current view
     return advances.filter((adv) => {
       const advSite = (adv.siteName || '').trim().toLowerCase();
       const matchSite = !activeSiteName || !advSite || advSite === activeSiteName.toLowerCase();
@@ -601,6 +634,12 @@ export const MaterialHaulageTripsModule: React.FC = () => {
   };
 
   const handleOpenAdd = () => {
+    const latestMaterials = loadRoadMaterialsFromCategories();
+    setCategories(latestMaterials);
+
+    const firstMat = latestMaterials[0];
+    const firstLabel = firstMat ? formatCategoryLabel(firstMat) : '';
+
     setEditingId(null);
     setTripDate(new Date().toISOString().split('T')[0]);
     setSiteName(activeSiteName);
@@ -610,16 +649,19 @@ export const MaterialHaulageTripsModule: React.FC = () => {
     setIsVehicleMenuOpen(false);
 
     setPurchasedFrom('');
-    setMaterialName(defaultCategory);
+    setMaterialName(firstLabel);
     setDayTrips('');
     setBrassPerTrip(6);
-    setRatePerBrass(categories[0]?.standardRate || 1500);
+    setRatePerBrass(firstMat?.standardRate || 1500);
 
     setIsModalOpen(true);
   };
 
   const handleEdit = (trip: HaulageTripRecord) => {
     if (!isAdmin) return;
+    const latestMaterials = loadRoadMaterialsFromCategories();
+    setCategories(latestMaterials);
+
     setEditingId(trip.id);
     setTripDate(dmyToYmd(trip.tripDate));
     setSiteName(trip.siteName);
@@ -1286,7 +1328,7 @@ export const MaterialHaulageTripsModule: React.FC = () => {
                         setRatePerBrass(vObj.rentalAmount || 1500);
                         if (vObj.ownerName) setOwnerName(vObj.ownerName);
                       } else if (vObj) {
-                        setRatePerBrass(categories[0]?.standardRate || 1500);
+                        setRatePerBrass(getSelectedMaterialRate(materialName, categories));
                         setOwnerName('');
                       }
                     }}
@@ -1324,7 +1366,7 @@ export const MaterialHaulageTripsModule: React.FC = () => {
                               setRatePerBrass(v.rentalAmount || 1500);
                               if (v.ownerName) setOwnerName(v.ownerName);
                             } else {
-                              setRatePerBrass(categories[0]?.standardRate || 1500);
+                              setRatePerBrass(getSelectedMaterialRate(materialName, categories));
                               setOwnerName('');
                             }
                             setIsVehicleMenuOpen(false);
@@ -1517,18 +1559,29 @@ export const MaterialHaulageTripsModule: React.FC = () => {
                 )}
               </div>
 
+              {/* Material Name & Rate synced from CategoriesModule */}
               <div>
-                <label className="block text-slate-300 font-bold mb-1">Material Name *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-slate-300 font-bold">Material Name *</label>
+                  <span className="text-[10px] text-slate-500">Synced with Categories</span>
+                </div>
                 <select
                   value={materialName}
                   onChange={(e) => handleMaterialChange(e.target.value)}
                   className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-amber-300 font-bold outline-none cursor-pointer"
                 >
-                  {categories.map((c) => (
-                    <option key={c.id} value={`${c.name} (₹${c.standardRate}/${c.unit})`}>
-                      {c.name} (₹${c.standardRate}/${c.unit})
-                    </option>
-                  ))}
+                  {categories.map((c) => {
+                    const label = formatCategoryLabel(c);
+                    return (
+                      <option key={c.id} value={label}>
+                        {c.categoryName ? `${c.name} [${c.categoryName}] — ₹${c.standardRate}/${c.unit}` : label}
+                      </option>
+                    );
+                  })}
+                  {/* Preserve existing value if editing a legacy record whose material was deleted */}
+                  {materialName && !categories.some((c) => formatCategoryLabel(c) === materialName) && (
+                    <option value={materialName}>{materialName}</option>
+                  )}
                 </select>
               </div>
 
