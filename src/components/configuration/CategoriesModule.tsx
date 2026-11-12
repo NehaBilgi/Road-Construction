@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useERP } from '../../context/ERPContext';
-import { Tag, Plus, Building2, Milestone, Trash2 } from 'lucide-react';
+import { Tag, Plus, Building2, Milestone, Trash2, IndianRupee } from 'lucide-react';
+
+export interface MaterialSKU {
+  id: string;
+  materialName: string;
+  ratePerBrass: number;
+}
 
 export interface CategoryItem {
   id: string;
@@ -8,6 +14,7 @@ export interface CategoryItem {
   type: string;
   itemsCount: number;
   color: string;
+  materials?: MaterialSKU[];
 }
 
 const STORAGE_ROAD_CATS_KEY = 'CONSTRUCTION_PRO_CATEGORIES_ROAD_V2';
@@ -15,26 +22,47 @@ const STORAGE_BUILDING_CATS_KEY = 'CONSTRUCTION_PRO_CATEGORIES_BUILDING_V2';
 
 // 1. Road Construction Categories (Isolated)
 const INITIAL_ROAD_CATEGORIES: CategoryItem[] = [
-  { id: 'RC-1', name: 'Bituminous Macadam (BM)', type: 'Asphalt & Bitumen', itemsCount: 4, color: 'text-amber-400 bg-amber-500/10' },
-  { id: 'RC-2', name: 'Dense Bituminous Macadam (DBM)', type: 'Asphalt & Bitumen', itemsCount: 3, color: 'text-amber-400 bg-amber-500/10' },
-  { id: 'RC-3', name: 'Wet Mix Macadam (WMM)', type: 'Base & Sub-Base', itemsCount: 5, color: 'text-yellow-400 bg-yellow-500/10' },
-  { id: 'RC-4', name: 'Granular Sub-Base (GSB)', type: 'Base & Sub-Base', itemsCount: 6, color: 'text-yellow-400 bg-yellow-500/10' },
-  { id: 'RC-5', name: 'High Speed Diesel (HSD)', type: 'Fuel & Energy', itemsCount: 2, color: 'text-rose-400 bg-rose-500/10' },
-  { id: 'RC-6', name: 'Lubricants & Hydraulic Oils', type: 'Machinery Spares', itemsCount: 5, color: 'text-blue-400 bg-blue-500/10' },
-  { id: 'RC-7', name: 'Heavy Earthmoving (JCB/Excavators)', type: 'Machinery', itemsCount: 4, color: 'text-purple-400 bg-purple-500/10' },
-  { id: 'RC-8', name: 'Haulage Tipper Fleet', type: 'Fleet', itemsCount: 12, color: 'text-indigo-400 bg-indigo-500/10' }
+  {
+    id: 'RC-1',
+    name: 'Bituminous Macadam (BM)',
+    type: 'Asphalt & Bitumen',
+    itemsCount: 1,
+    color: 'text-amber-400 bg-amber-500/10',
+    materials: [{ id: 'MAT-101', materialName: '20mm Crushed Aggregate', ratePerBrass: 2800 }]
+  },
+  { id: 'RC-2', name: 'Dense Bituminous Macadam (DBM)', type: 'Asphalt & Bitumen', itemsCount: 0, color: 'text-amber-400 bg-amber-500/10', materials: [] },
+  {
+    id: 'RC-3',
+    name: 'Wet Mix Macadam (WMM)',
+    type: 'Base & Sub-Base',
+    itemsCount: 1,
+    color: 'text-yellow-400 bg-yellow-500/10',
+    materials: [{ id: 'MAT-102', materialName: 'WMM Graded Mix', ratePerBrass: 2450 }]
+  },
+  { id: 'RC-4', name: 'Granular Sub-Base (GSB)', type: 'Base & Sub-Base', itemsCount: 0, color: 'text-yellow-400 bg-yellow-500/10', materials: [] },
+  { id: 'RC-5', name: 'High Speed Diesel (HSD)', type: 'Fuel & Energy', itemsCount: 0, color: 'text-rose-400 bg-rose-500/10', materials: [] },
+  { id: 'RC-6', name: 'Lubricants & Hydraulic Oils', type: 'Machinery Spares', itemsCount: 0, color: 'text-blue-400 bg-blue-500/10', materials: [] },
+  { id: 'RC-7', name: 'Heavy Earthmoving (JCB/Excavators)', type: 'Machinery', itemsCount: 0, color: 'text-purple-400 bg-purple-500/10', materials: [] },
+  { id: 'RC-8', name: 'Haulage Tipper Fleet', type: 'Fleet', itemsCount: 0, color: 'text-indigo-400 bg-indigo-500/10', materials: [] }
 ];
 
 // 2. Building Construction Categories (Isolated)
 const INITIAL_BUILDING_CATEGORIES: CategoryItem[] = [
-  { id: 'BC-1', name: 'Cement & Binding Bags', type: 'Civil & Structural', itemsCount: 6, color: 'text-emerald-400 bg-emerald-500/10' },
-  { id: 'BC-2', name: 'Structural Steel (TMT Rebars)', type: 'Civil & Structural', itemsCount: 8, color: 'text-blue-400 bg-blue-500/10' },
-  { id: 'BC-3', name: 'Aggregates & M-Sand', type: 'Civil & Structural', itemsCount: 5, color: 'text-amber-400 bg-amber-500/10' },
-  { id: 'BC-4', name: 'Brick & Masonry Blocks', type: 'Masonry', itemsCount: 4, color: 'text-yellow-400 bg-yellow-500/10' },
-  { id: 'BC-5', name: 'Plumbing & Drainage (CPVC/UPVC)', type: 'MEP Services', itemsCount: 7, color: 'text-cyan-400 bg-cyan-500/10' },
-  { id: 'BC-6', name: 'Electrical & Conduits', type: 'MEP Services', itemsCount: 6, color: 'text-indigo-400 bg-indigo-500/10' },
-  { id: 'BC-7', name: 'Formwork & Shuttering (Props/Ply)', type: 'Hardware & Centering', itemsCount: 5, color: 'text-purple-400 bg-purple-500/10' },
-  { id: 'BC-8', name: 'Waterproofing & Admixtures', type: 'Finishing & Chemicals', itemsCount: 3, color: 'text-teal-400 bg-teal-500/10' }
+  { id: 'BC-1', name: 'Cement & Binding Bags', type: 'Civil & Structural', itemsCount: 0, color: 'text-emerald-400 bg-emerald-500/10', materials: [] },
+  { id: 'BC-2', name: 'Structural Steel (TMT Rebars)', type: 'Civil & Structural', itemsCount: 0, color: 'text-blue-400 bg-blue-500/10', materials: [] },
+  {
+    id: 'BC-3',
+    name: 'Aggregates & M-Sand',
+    type: 'Civil & Structural',
+    itemsCount: 1,
+    color: 'text-amber-400 bg-amber-500/10',
+    materials: [{ id: 'MAT-201', materialName: 'Crushed M-Sand', ratePerBrass: 3200 }]
+  },
+  { id: 'BC-4', name: 'Brick & Masonry Blocks', type: 'Masonry', itemsCount: 0, color: 'text-yellow-400 bg-yellow-500/10', materials: [] },
+  { id: 'BC-5', name: 'Plumbing & Drainage (CPVC/UPVC)', type: 'MEP Services', itemsCount: 0, color: 'text-cyan-400 bg-cyan-500/10', materials: [] },
+  { id: 'BC-6', name: 'Electrical & Conduits', type: 'MEP Services', itemsCount: 0, color: 'text-indigo-400 bg-indigo-500/10', materials: [] },
+  { id: 'BC-7', name: 'Formwork & Shuttering (Props/Ply)', type: 'Hardware & Centering', itemsCount: 0, color: 'text-purple-400 bg-purple-500/10', materials: [] },
+  { id: 'BC-8', name: 'Waterproofing & Admixtures', type: 'Finishing & Chemicals', itemsCount: 0, color: 'text-teal-400 bg-teal-500/10', materials: [] }
 ];
 
 export const CategoriesModule: React.FC = () => {
@@ -63,9 +91,16 @@ export const CategoriesModule: React.FC = () => {
     }
   });
 
-  // Form State
+  // Main Form State
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState(isBuilding ? 'Civil & Structural' : 'Asphalt & Bitumen');
+  const [newMaterialName, setNewMaterialName] = useState('');
+  const [newRatePerBrass, setNewRatePerBrass] = useState('');
+
+  // Quick-add state inside existing category cards
+  const [activeQuickAddId, setActiveQuickAddId] = useState<string | null>(null);
+  const [quickMaterialName, setQuickMaterialName] = useState('');
+  const [quickRatePerBrass, setQuickRatePerBrass] = useState('');
 
   // Synchronize when switching domains
   useEffect(() => {
@@ -73,6 +108,7 @@ export const CategoriesModule: React.FC = () => {
       const saved = localStorage.getItem(storageKey);
       setCategories(saved ? JSON.parse(saved) : initialData);
       setNewCatType(isBuilding ? 'Civil & Structural' : 'Asphalt & Bitumen');
+      setActiveQuickAddId(null);
     } catch {
       setCategories(initialData);
     }
@@ -87,16 +123,98 @@ export const CategoriesModule: React.FC = () => {
     e.preventDefault();
     if (!newCatName.trim()) return;
 
-    const newItem: CategoryItem = {
-      id: `${isBuilding ? 'BC' : 'RC'}-${Date.now().toString().slice(-4)}`,
-      name: newCatName.trim(),
-      type: newCatType,
-      itemsCount: 0,
-      color: isBuilding ? 'text-emerald-400 bg-emerald-500/10' : 'text-blue-400 bg-blue-500/10'
+    const parsedRate = parseFloat(newRatePerBrass);
+    const hasMaterial = newMaterialName.trim().length > 0 && !isNaN(parsedRate) && parsedRate >= 0;
+
+    const newMaterial: MaterialSKU | null = hasMaterial
+      ? {
+          id: `MAT-${Date.now().toString().slice(-5)}`,
+          materialName: newMaterialName.trim(),
+          ratePerBrass: parsedRate
+        }
+      : null;
+
+    // Check if category already exists; if so, append the new material & rate to it
+    const existingIdx = categories.findIndex(
+      (c) => c.name.trim().toLowerCase() === newCatName.trim().toLowerCase()
+    );
+
+    if (existingIdx > -1) {
+      const updated = [...categories];
+      const existingCat = updated[existingIdx];
+      const updatedMaterials = newMaterial
+        ? [...(existingCat.materials || []), newMaterial]
+        : existingCat.materials || [];
+
+      updated[existingIdx] = {
+        ...existingCat,
+        type: newCatType,
+        materials: updatedMaterials,
+        itemsCount: updatedMaterials.length
+      };
+      setCategories(updated);
+    } else {
+      const initialMaterials = newMaterial ? [newMaterial] : [];
+      const newItem: CategoryItem = {
+        id: `${isBuilding ? 'BC' : 'RC'}-${Date.now().toString().slice(-4)}`,
+        name: newCatName.trim(),
+        type: newCatType,
+        itemsCount: initialMaterials.length,
+        color: isBuilding ? 'text-emerald-400 bg-emerald-500/10' : 'text-blue-400 bg-blue-500/10',
+        materials: initialMaterials
+      };
+      setCategories([newItem, ...categories]);
+    }
+
+    setNewCatName('');
+    setNewMaterialName('');
+    setNewRatePerBrass('');
+  };
+
+  const handleQuickAddMaterial = (categoryId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedRate = parseFloat(quickRatePerBrass);
+    if (!quickMaterialName.trim() || isNaN(parsedRate) || parsedRate < 0) return;
+
+    const newMat: MaterialSKU = {
+      id: `MAT-${Date.now().toString().slice(-5)}`,
+      materialName: quickMaterialName.trim(),
+      ratePerBrass: parsedRate
     };
 
-    setCategories([newItem, ...categories]);
-    setNewCatName('');
+    setCategories(
+      categories.map((cat) => {
+        if (cat.id !== categoryId) return cat;
+        const updatedMats = [...(cat.materials || []), newMat];
+        return {
+          ...cat,
+          materials: updatedMats,
+          itemsCount: updatedMats.length
+        };
+      })
+    );
+
+    setQuickMaterialName('');
+    setQuickRatePerBrass('');
+    setActiveQuickAddId(null);
+  };
+
+  const handleDeleteMaterial = (categoryId: string, materialId: string) => {
+    if (!isAdmin) {
+      alert('Only Admin can delete material rates');
+      return;
+    }
+    setCategories(
+      categories.map((cat) => {
+        if (cat.id !== categoryId) return cat;
+        const updatedMats = (cat.materials || []).filter((m) => m.id !== materialId);
+        return {
+          ...cat,
+          materials: updatedMats,
+          itemsCount: updatedMats.length
+        };
+      })
+    );
   };
 
   const handleDelete = (id: string) => {
@@ -133,17 +251,17 @@ export const CategoriesModule: React.FC = () => {
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
             {isBuilding
-              ? 'Classification taxonomy for structural civil, MEP plumbing/electrical, masonry, and architectural finishes.'
-              : 'Classification taxonomy for asphalt layers, WMM/GSB granular mixes, fuel, and earthmoving machinery.'}
+              ? 'Classification taxonomy for structural civil, MEP plumbing/electrical, masonry, and per-brass material rates.'
+              : 'Classification taxonomy for asphalt layers, WMM/GSB granular mixes, material SKUs, and per-brass rates.'}
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Form Panel */}
-        <div className="lg:col-span-1 bg-[#0c1427] border border-[#182643] rounded-2xl p-5 shadow-xl">
+        <div className="lg:col-span-1 bg-[#0c1427] border border-[#182643] rounded-2xl p-5 shadow-xl h-fit">
           <h3 className="text-sm font-bold text-white mb-4">
-            Add {isBuilding ? 'Building' : 'Road'} Category
+            Add {isBuilding ? 'Building' : 'Road'} Category & Rate
           </h3>
           <form onSubmit={handleAdd} className="space-y-4 text-xs">
             <div>
@@ -152,7 +270,7 @@ export const CategoriesModule: React.FC = () => {
                 type="text"
                 value={newCatName}
                 onChange={(e) => setNewCatName(e.target.value)}
-                placeholder={isBuilding ? 'e.g. Waterproofing Chemicals' : 'e.g. Bituminous Concrete (BC)'}
+                placeholder={isBuilding ? 'e.g. Aggregates & M-Sand' : 'e.g. Bituminous Concrete (BC)'}
                 required
                 className="w-full bg-[#080e1e] border border-[#1c2944] focus:border-blue-500 text-slate-100 rounded-xl px-3.5 py-2.5 text-xs outline-none"
               />
@@ -187,11 +305,43 @@ export const CategoriesModule: React.FC = () => {
               </select>
             </div>
 
+            <div className="pt-2 border-t border-[#182643]">
+              <label className="block font-semibold text-slate-300 mb-1.5">Material Name *</label>
+              <input
+                type="text"
+                value={newMaterialName}
+                onChange={(e) => setNewMaterialName(e.target.value)}
+                placeholder={isBuilding ? 'e.g. 20mm Aggregate / M-Sand' : 'e.g. 20mm Crushed Stone / GSB Mix'}
+                required
+                className="w-full bg-[#080e1e] border border-[#1c2944] focus:border-blue-500 text-slate-100 rounded-xl px-3.5 py-2.5 text-xs outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1.5">Rate per Brass (₹) *</label>
+              <div className="relative">
+                <IndianRupee className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={newRatePerBrass}
+                  onChange={(e) => setNewRatePerBrass(e.target.value)}
+                  placeholder="e.g. 2850"
+                  required
+                  className="w-full bg-[#080e1e] border border-[#1c2944] focus:border-blue-500 text-slate-100 rounded-xl pl-9 pr-16 py-2.5 text-xs outline-none"
+                />
+                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-400">
+                  / Brass
+                </span>
+              </div>
+            </div>
+
             <button
               type="submit"
               className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-blue-600/30 transition-all"
             >
-              <Plus className="w-4 h-4" /> Add Category
+              <Plus className="w-4 h-4" /> Add Category & Rate
             </button>
           </form>
         </div>
@@ -208,32 +358,119 @@ export const CategoriesModule: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {categories.map((c) => (
-              <div
-                key={c.id}
-                className="p-3.5 rounded-xl bg-[#080e1e] border border-[#182643] flex items-center justify-between hover:border-slate-700 transition-colors"
-              >
-                <div>
-                  <div className="text-xs font-bold text-white">{c.name}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{c.type}</div>
-                </div>
+            {categories.map((c) => {
+              const materials = c.materials || [];
+              const skuCount = materials.length > 0 ? materials.length : c.itemsCount;
 
-                <div className="flex items-center gap-2">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${c.color}`}>
-                    {c.itemsCount} SKUs
-                  </span>
-                  {isAdmin && (
-                    <button
-                      onClick={() => handleDelete(c.id)}
-                      className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors"
-                      title="Delete category"
+              return (
+                <div
+                  key={c.id}
+                  className="p-3.5 rounded-xl bg-[#080e1e] border border-[#182643] flex flex-col justify-between hover:border-slate-700 transition-colors"
+                >
+                  {/* Card Header */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-white">{c.name}</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">{c.type}</div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${c.color}`}>
+                        {skuCount} SKUs
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveQuickAddId(activeQuickAddId === c.id ? null : c.id);
+                          setQuickMaterialName('');
+                          setQuickRatePerBrass('');
+                        }}
+                        className="p-1 rounded bg-[#111c35] text-blue-400 hover:bg-blue-600 hover:text-white transition-colors"
+                        title="Add material & rate to this category"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(c.id)}
+                          className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors"
+                          title="Delete category"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Materials & Per-Brass Rates List */}
+                  {materials.length > 0 && (
+                    <div className="mt-3 pt-2.5 border-t border-[#182643] space-y-1.5">
+                      {materials.map((mat) => (
+                        <div
+                          key={mat.id}
+                          className="flex items-center justify-between text-[11px] bg-[#0c1427] px-2.5 py-1.5 rounded-lg border border-[#182643]/80"
+                        >
+                          <span className="text-slate-200 font-medium truncate pr-2">
+                            {mat.materialName}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="font-bold text-emerald-400">
+                              ₹{mat.ratePerBrass.toLocaleString('en-IN')}/Brass
+                            </span>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMaterial(c.id, mat.id)}
+                                className="text-slate-500 hover:text-rose-400 transition-colors"
+                                title="Remove material"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Quick Inline Add Material Form */}
+                  {activeQuickAddId === c.id && (
+                    <form
+                      onSubmit={(e) => handleQuickAddMaterial(c.id, e)}
+                      className="mt-3 pt-2.5 border-t border-[#182643] space-y-2"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      <input
+                        type="text"
+                        value={quickMaterialName}
+                        onChange={(e) => setQuickMaterialName(e.target.value)}
+                        placeholder="Material name (e.g. 10mm Metal)"
+                        required
+                        className="w-full bg-[#0c1427] border border-[#1c2944] focus:border-blue-500 text-slate-100 rounded-lg px-2.5 py-1.5 text-[11px] outline-none"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={quickRatePerBrass}
+                          onChange={(e) => setQuickRatePerBrass(e.target.value)}
+                          placeholder="Rate / Brass (₹)"
+                          required
+                          className="w-full bg-[#0c1427] border border-[#1c2944] focus:border-blue-500 text-slate-100 rounded-lg px-2.5 py-1.5 text-[11px] outline-none"
+                        />
+                        <button
+                          type="submit"
+                          className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[11px] font-bold shrink-0"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </form>
                   )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
