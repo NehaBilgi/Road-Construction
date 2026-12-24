@@ -37,7 +37,9 @@ export interface SystemUser {
 }
 
 const STORAGE_USERS_KEY = 'PAVETRACK_AUTHORIZED_PERSONNEL_V2';
+const LEGACY_USERS_KEY = 'CONSTRUCTION_PRO_ERP_STORAGE_V7_USER_ACCOUNTS';
 
+// Change username/password here if you want a different default admin login
 const INITIAL_USERS: SystemUser[] = [
   {
     id: 'usr-1',
@@ -50,6 +52,32 @@ const INITIAL_USERS: SystemUser[] = [
     status: 'Active'
   }
 ];
+
+const normalizeUser = (u: any): SystemUser => ({
+  id: u.id || `usr-${Math.random().toString(36).substring(2, 7)}`,
+  fullName: u.fullName || u.name || 'User',
+  username: String(u.username || (u.email ? u.email.split('@')[0] : 'user'))
+    .trim()
+    .toLowerCase(),
+  password: u.password || 'Password@123',
+  role: (u.role || 'SITE_SUPERVISOR') as UserRole,
+  allowedScope: (u.allowedScope || 'BOTH_ROAD_AND_BUILDING') as AllowedModuleScope,
+  department: u.department || 'Operations',
+  status: (u.status || 'Active') as 'Active' | 'Inactive'
+});
+
+const parseStoredUsers = (raw: string | null): SystemUser[] | null => {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.map(normalizeUser);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
 
 export const UserManagement: React.FC = () => {
   const {
@@ -67,30 +95,21 @@ export const UserManagement: React.FC = () => {
     return directRole === 'SUPER_ADMIN' || directRole === 'ADMIN' || directRole.includes('ADMIN');
   }, [userRole, currentUser]);
 
+  // Read from primary key, legacy key, or ERPContext usersList before falling back to INITIAL_USERS
   const [users, setUsers] = useState<SystemUser[]>(() => {
-    try {
-      if (typeof window !== 'undefined') {
-        const saved = localStorage.getItem(STORAGE_USERS_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed.map((u: any) => ({
-              id: u.id || `usr-${Math.random().toString(36).substring(2, 7)}`,
-              fullName: u.fullName || u.name || 'User',
-              username: u.username || (u.email ? u.email.split('@')[0] : 'user'),
-              password: u.password || 'Password@123',
-              role: (u.role || 'SITE_SUPERVISOR') as UserRole,
-              allowedScope: (u.allowedScope || 'BOTH_ROAD_AND_BUILDING') as AllowedModuleScope,
-              department: u.department || 'Operations',
-              status: (u.status || 'Active') as 'Active' | 'Inactive'
-            }));
-          }
-        }
-      }
-      return INITIAL_USERS;
-    } catch {
-      return INITIAL_USERS;
+    if (typeof window !== 'undefined') {
+      const fromPrimary = parseStoredUsers(localStorage.getItem(STORAGE_USERS_KEY));
+      if (fromPrimary) return fromPrimary;
+
+      const fromLegacy = parseStoredUsers(localStorage.getItem(LEGACY_USERS_KEY));
+      if (fromLegacy) return fromLegacy;
     }
+
+    if (Array.isArray(usersList) && usersList.length > 0) {
+      return usersList.map(normalizeUser);
+    }
+
+    return INITIAL_USERS;
   });
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -102,12 +121,13 @@ export const UserManagement: React.FC = () => {
   const [allowedScope, setAllowedScope] = useState<AllowedModuleScope>('BOTH_ROAD_AND_BUILDING');
   const [department, setDepartment] = useState('Operations');
 
-  // Auto-sync state to localStorage whenever `users` changes
+  // Auto-sync state to both localStorage keys whenever `users` changes
   useEffect(() => {
     try {
       if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
-        localStorage.setItem('CONSTRUCTION_PRO_ERP_STORAGE_V7_USER_ACCOUNTS', JSON.stringify(users));
+        const serialized = JSON.stringify(users);
+        localStorage.setItem(STORAGE_USERS_KEY, serialized);
+        localStorage.setItem(LEGACY_USERS_KEY, serialized);
       }
     } catch (err) {
       console.error('Failed saving users to localStorage', err);
@@ -143,7 +163,10 @@ export const UserManagement: React.FC = () => {
       alert('Access Denied: Only administrators have permission to delete users.');
       return;
     }
-    if (typeof window !== 'undefined' && window.confirm(`Are you sure you want to delete user "${name}"?`)) {
+    if (
+      typeof window !== 'undefined' &&
+      window.confirm(`Are you sure you want to delete user "${name}"?`)
+    ) {
       setUsers((prev) => prev.filter((u) => u.id !== id));
       if (typeof deleteManagedUser === 'function') {
         deleteManagedUser(id);
@@ -160,58 +183,74 @@ export const UserManagement: React.FC = () => {
       alert('Access Denied: Only administrators can create or edit users.');
       return;
     }
-    if (!fullName.trim() || !username.trim()) return;
+
+    const trimmedName = fullName.trim();
+    const normalizedUsername = username.trim().toLowerCase();
+    const trimmedPassword = password.trim();
+    const trimmedDepartment = department.trim() || 'Operations';
+
+    if (!trimmedName || !normalizedUsername) return;
+
+    const isDuplicate = users.some(
+      (u) => u.id !== editingId && u.username.trim().toLowerCase() === normalizedUsername
+    );
+    if (isDuplicate) {
+      alert(`Username "${normalizedUsername}" already exists. Please choose a different username.`);
+      return;
+    }
 
     if (editingId) {
       const updatedList = users.map((u) =>
         u.id === editingId
           ? {
               ...u,
-              fullName: fullName.trim(),
-              username: username.trim().toLowerCase(),
-              password: password.trim() ? password.trim() : u.password,
+              fullName: trimmedName,
+              username: normalizedUsername,
+              password: trimmedPassword ? trimmedPassword : u.password,
               role,
               allowedScope,
-              department: department.trim() || 'Operations'
+              department: trimmedDepartment
             }
           : u
       );
       setUsers(updatedList);
       if (typeof updateManagedUser === 'function') {
         updateManagedUser(editingId, {
-          fullName: fullName.trim(),
-          name: fullName.trim(),
-          username: username.trim().toLowerCase(),
-          password: password.trim() || undefined,
+          fullName: trimmedName,
+          name: trimmedName,
+          username: normalizedUsername,
+          password: trimmedPassword || undefined,
           role: role as any,
           allowedScope,
-          department: department.trim() || 'Operations'
+          department: trimmedDepartment
         });
       }
       handleCancelEdit();
     } else {
       const newId = `usr-${Date.now().toString().slice(-4)}`;
+      const finalPassword = trimmedPassword || 'Password@123';
       const newUser: SystemUser = {
         id: newId,
-        fullName: fullName.trim(),
-        username: username.trim().toLowerCase(),
-        password: password.trim() || 'Password@123',
+        fullName: trimmedName,
+        username: normalizedUsername,
+        password: finalPassword,
         role,
         allowedScope,
-        department: department.trim() || 'Operations',
+        department: trimmedDepartment,
         status: 'Active'
       };
       setUsers((prev) => [newUser, ...prev]);
       if (typeof addManagedUser === 'function') {
         addManagedUser({
-          name: fullName.trim(),
-          fullName: fullName.trim(),
-          username: username.trim().toLowerCase(),
-          password: password.trim() || 'Password@123',
-          email: `${username.trim().toLowerCase()}@erp.internal`,
+          id: newId,
+          name: trimmedName,
+          fullName: trimmedName,
+          username: normalizedUsername,
+          password: finalPassword,
+          email: `${normalizedUsername}@erp.internal`,
           role: role as any,
           allowedScope,
-          department: department.trim() || 'Operations',
+          department: trimmedDepartment,
           status: 'Active'
         });
       }
@@ -329,7 +368,10 @@ export const UserManagement: React.FC = () => {
 
             <div>
               <label className="block text-slate-300 font-bold mb-1.5">
-                Password {editingId && <span className="font-normal text-slate-500">(leave blank to keep unchanged)</span>}
+                Password{' '}
+                {editingId && (
+                  <span className="font-normal text-slate-500">(leave blank to keep unchanged)</span>
+                )}
               </label>
               <div className="relative flex items-center">
                 <input
@@ -367,13 +409,17 @@ export const UserManagement: React.FC = () => {
 
             {/* Scope / Construction Access Permission */}
             <div>
-              <label className="block text-slate-300 font-bold mb-1.5">Construction Domain Access</label>
+              <label className="block text-slate-300 font-bold mb-1.5">
+                Construction Domain Access
+              </label>
               <select
                 value={allowedScope}
                 onChange={(e) => setAllowedScope(e.target.value as AllowedModuleScope)}
                 className="w-full px-3.5 py-2.5 bg-[#070D18] border border-sky-500/40 rounded-xl text-white outline-none focus:border-sky-400 cursor-pointer font-medium"
               >
-                <option value="BOTH_ROAD_AND_BUILDING">Road & Building (Both Domains - Dual Power)</option>
+                <option value="BOTH_ROAD_AND_BUILDING">
+                  Road & Building (Both Domains - Dual Power)
+                </option>
                 <option value="ROAD_ONLY">Road Construction Only (Direct Route)</option>
                 <option value="BUILDING_ONLY">Building Construction Only (Direct Route)</option>
               </select>
@@ -402,7 +448,7 @@ export const UserManagement: React.FC = () => {
               ) : (
                 <>
                   <Plus className="w-4 h-4" />
-                  <span>+ Add User Account</span>
+                  <span>Add User Account</span>
                 </>
               )}
             </button>
@@ -435,7 +481,11 @@ export const UserManagement: React.FC = () => {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-white text-sm">{displayName}</span>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${getRoleBadgeStyle(user.role)}`}>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${getRoleBadgeStyle(
+                            user.role
+                          )}`}
+                        >
                           {user.role}
                         </span>
                         {getScopeBadge(user.allowedScope || 'BOTH_ROAD_AND_BUILDING')}
@@ -448,7 +498,9 @@ export const UserManagement: React.FC = () => {
                           <span>••••••••</span>
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">Dept: {user.department || 'Operations'}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Dept: {user.department || 'Operations'}
+                      </p>
                     </div>
                   </div>
 
