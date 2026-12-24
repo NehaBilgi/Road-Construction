@@ -39,6 +39,20 @@ interface RentalOwnerSummary {
   tripCount: number;
 }
 
+interface RentalPaymentRow {
+  rowId: string;
+  ownerName: string;
+  amount: number | '';
+  remarks: string;
+}
+
+const createEmptyRentalRow = (): RentalPaymentRow => ({
+  rowId: `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  ownerName: '',
+  amount: '',
+  remarks: ''
+});
+
 // Storage keys matching MaterialHaulageTripsModule.tsx
 export const STORAGE_VENDOR_ADVANCES_KEY = 'CONSTRUCTION_PRO_VENDOR_ADVANCES_V1';
 const STORAGE_HAULAGE_KEY = 'CONSTRUCTION_PRO_HAULAGE_TRIPS_V2';
@@ -152,6 +166,7 @@ export const VendorAdvancesModule: React.FC = () => {
   const [paymentMode, setPaymentMode] = useState<VendorAdvanceRecord['paymentMode']>('UPI');
   const [referenceNo, setReferenceNo] = useState('');
   const [remarks, setRemarks] = useState('');
+  const [rentalRows, setRentalRows] = useState<RentalPaymentRow[]>(() => [createEmptyRentalRow()]);
 
   // Read Trips, Fleet, and Diesel logs to compute Gross Rent, Diesel Deductions, and Net Payable
   const rentalOwners = useMemo<RentalOwnerSummary[]>(() => {
@@ -362,6 +377,7 @@ export const VendorAdvancesModule: React.FC = () => {
     setPaymentMode('UPI');
     setReferenceNo('');
     setRemarks('');
+    setRentalRows([createEmptyRentalRow()]);
     setIsModalOpen(true);
   };
 
@@ -379,6 +395,7 @@ export const VendorAdvancesModule: React.FC = () => {
     setPaymentMode(rec.paymentMode);
     setReferenceNo(rec.referenceNo || '');
     setRemarks(rec.remarks || '');
+    setRentalRows([createEmptyRentalRow()]);
     setIsModalOpen(true);
   };
 
@@ -392,25 +409,93 @@ export const VendorAdvancesModule: React.FC = () => {
     }
   };
 
+  const buildOwnerRemarks = (summary: RentalOwnerSummary) => {
+    const vehList = summary.vehicleNumbers.join('/');
+    const parts: string[] = [];
+    parts.push(`Gross ₹${summary.grossRentAmount.toLocaleString('en-IN')}`);
+    if (summary.dieselCost > 0) {
+      parts.push(`Diesel -₹${summary.dieselCost.toLocaleString('en-IN')}`);
+    }
+    if (summary.alreadyPaid > 0) {
+      parts.push(`Paid -₹${summary.alreadyPaid.toLocaleString('en-IN')}`);
+    }
+    return `Net rent: ${parts.join(' | ')} (${summary.tripCount} trips, ${vehList})`;
+  };
+
   const handleSelectRentalOwner = (owner: string) => {
     setVendorName(owner);
     const summary = rentalOwners.find((o) => o.ownerName === owner);
     if (summary) {
       // Auto-set the remaining unpaid balance (Gross Rent - Diesel - Already Paid)
       setAmount(summary.remainingBalance > 0 ? summary.remainingBalance : '');
-
-      const vehList = summary.vehicleNumbers.join('/');
-      const parts: string[] = [];
-      parts.push(`Gross ₹${summary.grossRentAmount.toLocaleString('en-IN')}`);
-      if (summary.dieselCost > 0) {
-        parts.push(`Diesel -₹${summary.dieselCost.toLocaleString('en-IN')}`);
-      }
-      if (summary.alreadyPaid > 0) {
-        parts.push(`Paid -₹${summary.alreadyPaid.toLocaleString('en-IN')}`);
-      }
-      setRemarks(`Net rent: ${parts.join(' | ')} (${summary.tripCount} trips, ${vehList})`);
+      setRemarks(buildOwnerRemarks(summary));
     }
   };
+
+  const handleRentalRowOwnerChange = (rowId: string, owner: string) => {
+    const summary = rentalOwners.find((o) => o.ownerName === owner);
+    setRentalRows((prev) =>
+      prev.map((row) =>
+        row.rowId === rowId
+          ? {
+              ...row,
+              ownerName: owner,
+              amount: summary && summary.remainingBalance > 0 ? summary.remainingBalance : '',
+              remarks: summary ? buildOwnerRemarks(summary) : ''
+            }
+          : row
+      )
+    );
+  };
+
+  const handleRentalRowAmountChange = (rowId: string, nextVal: number | '') => {
+    setRentalRows((prev) =>
+      prev.map((row) => (row.rowId === rowId ? { ...row, amount: nextVal } : row))
+    );
+  };
+
+  const handleRentalRowRemarksChange = (rowId: string, nextVal: string) => {
+    setRentalRows((prev) =>
+      prev.map((row) => (row.rowId === rowId ? { ...row, remarks: nextVal } : row))
+    );
+  };
+
+  const handleAddRentalRow = () => {
+    setRentalRows((prev) => [...prev, createEmptyRentalRow()]);
+  };
+
+  const handleRemoveRentalRow = (rowId: string) => {
+    setRentalRows((prev) => (prev.length > 1 ? prev.filter((r) => r.rowId !== rowId) : prev));
+  };
+
+  const handleAddAllPendingOwners = () => {
+    if (availableRentalOwners.length === 0) return;
+    const baseTime = Date.now();
+    setRentalRows(
+      availableRentalOwners.map((owner, idx) => ({
+        rowId: `row-${baseTime}-${idx}`,
+        ownerName: owner.ownerName,
+        amount: owner.remainingBalance > 0 ? owner.remainingBalance : '',
+        remarks: buildOwnerRemarks(owner)
+      }))
+    );
+  };
+
+  const isMultiRentalMode = !editingId && payeeType === 'RENTAL_OWNER' && availableRentalOwners.length > 0;
+  const selectedOwnerNames = useMemo(
+    () => new Set(rentalRows.map((r) => r.ownerName).filter(Boolean)),
+    [rentalRows]
+  );
+  const validMultiRows = useMemo(
+    () => rentalRows.filter((r) => r.ownerName.trim() !== '' && r.amount !== '' && Number(r.amount) >= 0),
+    [rentalRows]
+  );
+  const multiRentalTotal = useMemo(
+    () => validMultiRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0),
+    [validMultiRows]
+  );
+  const canAddMoreRentalRows =
+    isMultiRentalMode && rentalRows.length < availableRentalOwners.length;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -418,6 +503,29 @@ export const VendorAdvancesModule: React.FC = () => {
       alert('Access Denied: Only administrators can update existing records.');
       return;
     }
+
+    if (isMultiRentalMode) {
+      if (validMultiRows.length === 0) return;
+      const baseId = Date.now().toString().slice(-5);
+      const newRecords: VendorAdvanceRecord[] = validMultiRows.map((row, idx) => ({
+        id: validMultiRows.length === 1 ? `ADV-${baseId}` : `ADV-${baseId}-${idx + 1}`,
+        date: ymdToDmy(date),
+        siteName: siteName.trim() || activeSiteName,
+        payeeType: 'RENTAL_OWNER',
+        vendorName: row.ownerName.trim(),
+        amount: Number(row.amount),
+        paymentMode,
+        referenceNo: referenceNo.trim(),
+        remarks: row.remarks.trim()
+      }));
+
+      setAdvances((prev) => [...newRecords, ...prev]);
+      setIsModalOpen(false);
+      setEditingId(null);
+      setRentalRows([createEmptyRentalRow()]);
+      return;
+    }
+
     if (amount === '' || !vendorName.trim()) return;
 
     const trimmedVendor = vendorName.trim();
@@ -428,7 +536,7 @@ export const VendorAdvancesModule: React.FC = () => {
     }
 
     const newRecord: VendorAdvanceRecord = {
-      id: editingId || `ADV-${Date.now().toString().slice(-4)}`,
+      id: editingId || `ADV-${Date.now().toString().slice(-5)}`,
       date: ymdToDmy(date),
       siteName: siteName.trim() || activeSiteName,
       payeeType,
@@ -654,7 +762,7 @@ export const VendorAdvancesModule: React.FC = () => {
       {/* Modal Form */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="bg-[#121927] border border-[#1E293B] rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+          <div className="bg-[#121927] border border-[#1E293B] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 shadow-2xl space-y-4">
             <div className="flex justify-between items-center border-b border-[#1E293B] pb-3">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-amber-400" />
@@ -673,8 +781,9 @@ export const VendorAdvancesModule: React.FC = () => {
                   setPayeeType('RENTAL_OWNER');
                   setVendorName('');
                   setAmount('');
+                  if (!editingId) setRentalRows([createEmptyRentalRow()]);
                 }}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                className={`flex-1 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   payeeType === 'RENTAL_OWNER'
                     ? 'bg-blue-600 text-white shadow-md'
                     : 'text-slate-400 hover:text-slate-200'
@@ -690,7 +799,7 @@ export const VendorAdvancesModule: React.FC = () => {
                   setVendorName('');
                   setAmount('');
                 }}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                className={`flex-1 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   payeeType === 'MATERIAL_VENDOR'
                     ? 'bg-amber-600 text-white shadow-md'
                     : 'text-slate-400 hover:text-slate-200'
@@ -713,96 +822,239 @@ export const VendorAdvancesModule: React.FC = () => {
                 />
               </div>
 
-              {payeeType === 'RENTAL_OWNER' ? (
-                <div>
-                  <div className="flex items-center justify-between mb-1">
+              {isMultiRentalMode ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="block text-slate-300 font-bold">
                       Select Rental Owner (from Trips) *
                     </label>
-                    <span className="text-[10px] text-blue-400 font-mono">
-                      {availableRentalOwners.length} pending
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {availableRentalOwners.length > 1 && rentalRows.length < availableRentalOwners.length && (
+                        <button
+                          type="button"
+                          onClick={handleAddAllPendingOwners}
+                          className="text-[10px] font-bold text-blue-400 hover:text-blue-300 underline cursor-pointer"
+                        >
+                          Add All Pending
+                        </button>
+                      )}
+                      <span className="text-[10px] text-blue-400 font-mono">
+                        {availableRentalOwners.length} pending
+                      </span>
+                    </div>
                   </div>
 
-                  {availableRentalOwners.length > 0 ? (
-                    <select
-                      required
-                      value={vendorName}
-                      onChange={(e) => handleSelectRentalOwner(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-[#162032] border border-[#1E293B] focus:border-blue-500 rounded-xl text-white outline-none cursor-pointer font-medium"
+                  <div className="space-y-2.5 max-h-[320px] overflow-y-auto pr-1">
+                    {rentalRows.map((row, idx) => {
+                      const rowOptions = availableRentalOwners.filter(
+                        (owner) =>
+                          owner.ownerName === row.ownerName || !selectedOwnerNames.has(owner.ownerName)
+                      );
+                      return (
+                        <div
+                          key={row.rowId}
+                          className="p-3 rounded-xl bg-[#0B1220] border border-[#1E293B] space-y-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono font-bold text-blue-400 bg-blue-950/60 border border-blue-800/50 rounded-md px-1.5 py-0.5 shrink-0">
+                              #{idx + 1}
+                            </span>
+                            <select
+                              required
+                              value={row.ownerName}
+                              onChange={(e) => handleRentalRowOwnerChange(row.rowId, e.target.value)}
+                              className="flex-1 min-w-0 px-3 py-2 bg-[#162032] border border-[#1E293B] focus:border-blue-500 rounded-xl text-white outline-none cursor-pointer font-medium"
+                            >
+                              <option value="">-- Choose Owner from Haulage Trips --</option>
+                              {rowOptions.map((owner) => {
+                                const details: string[] = [
+                                  `Due: ₹${owner.remainingBalance.toLocaleString('en-IN')}`
+                                ];
+                                if (owner.alreadyPaid > 0) {
+                                  details.push(`Paid: ₹${owner.alreadyPaid.toLocaleString('en-IN')}`);
+                                }
+                                if (owner.dieselCost > 0) {
+                                  details.push(`Diesel: -₹${owner.dieselCost.toLocaleString('en-IN')}`);
+                                }
+                                return (
+                                  <option key={owner.ownerName} value={owner.ownerName}>
+                                    {owner.ownerName} ({owner.vehicleNumbers.join('/') || 'Vehicles'}) — {owner.tripCount} trips ({details.join(' | ')})
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            {rentalRows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveRentalRow(row.rowId)}
+                                title="Remove owner"
+                                className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <div className="sm:col-span-5">
+                              <label className="block text-[10px] text-slate-400 font-semibold mb-0.5">
+                                Net Amount (₹) *
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                required
+                                placeholder="0.00"
+                                value={row.amount}
+                                onChange={(e) =>
+                                  handleRentalRowAmountChange(
+                                    row.rowId,
+                                    e.target.value === '' ? '' : Number(e.target.value)
+                                  )
+                                }
+                                className="w-full px-3 py-1.5 bg-[#162032] border border-[#1E293B] rounded-lg text-amber-400 font-mono font-bold outline-none focus:border-amber-500"
+                              />
+                            </div>
+                            <div className="sm:col-span-7">
+                              <label className="block text-[10px] text-slate-400 font-semibold mb-0.5">
+                                Remarks
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Rent payment for tipper trips"
+                                value={row.remarks}
+                                onChange={(e) => handleRentalRowRemarksChange(row.rowId, e.target.value)}
+                                className="w-full px-3 py-1.5 bg-[#162032] border border-[#1E293B] rounded-lg text-white outline-none focus:border-blue-500"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {canAddMoreRentalRows && (
+                    <button
+                      type="button"
+                      onClick={handleAddRentalRow}
+                      className="w-full py-2 px-3 rounded-xl border border-dashed border-blue-500/50 bg-blue-950/20 hover:bg-blue-950/40 text-blue-300 hover:text-white font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <option value="">-- Choose Owner from Haulage Trips --</option>
-                      {availableRentalOwners.map((owner) => {
-                        const details: string[] = [`Due: ₹${owner.remainingBalance.toLocaleString('en-IN')}`];
-                        if (owner.alreadyPaid > 0) {
-                          details.push(`Paid: ₹${owner.alreadyPaid.toLocaleString('en-IN')}`);
-                        }
-                        if (owner.dieselCost > 0) {
-                          details.push(`Diesel: -₹${owner.dieselCost.toLocaleString('en-IN')}`);
-                        }
-                        return (
-                          <option key={owner.ownerName} value={owner.ownerName}>
-                            {owner.ownerName} ({owner.vehicleNumbers.join('/') || 'Vehicles'}) — {owner.tripCount} trips ({details.join(' | ')})
-                          </option>
-                        );
-                      })}
-                    </select>
-                  ) : rentalOwners.length > 0 ? (
-                    <div className="px-3 py-2.5 bg-emerald-950/30 border border-emerald-700/50 rounded-xl text-emerald-300 text-xs font-medium">
-                      All rental owners for {activeSiteName} are fully paid / cleared.
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Another Owner</span>
+                    </button>
+                  )}
+
+                  {rentalRows.length > 1 && (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-amber-950/25 border border-amber-700/40">
+                      <span className="text-[11px] font-semibold text-amber-200">
+                        Total Payment ({validMultiRows.length} owner{validMultiRows.length === 1 ? '' : 's'})
+                      </span>
+                      <span className="font-mono font-black text-sm text-amber-400">
+                        ₹{multiRentalTotal.toLocaleString('en-IN')}
+                      </span>
                     </div>
-                  ) : (
-                    <input
-                      type="text"
-                      required
-                      placeholder="Type owner name"
-                      value={vendorName}
-                      onChange={(e) => setVendorName(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-white outline-none"
-                    />
                   )}
                 </div>
               ) : (
-                <div>
-                  <label className="block text-slate-300 font-bold mb-1">Vendor / Quarry Supplier Name *</label>
-                  <input
-                    type="text"
-                    list="vendor-adv-list"
-                    required
-                    placeholder="e.g. MBB CRUSHER / GIRGOANKAR"
-                    value={vendorName}
-                    onChange={(e) => setVendorName(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-white outline-none"
-                  />
-                  <datalist id="vendor-adv-list">
-                    {savedVendors.map((v, i) => (
-                      <option key={i} value={v} />
-                    ))}
-                  </datalist>
-                </div>
-              )}
+                <>
+                  {payeeType === 'RENTAL_OWNER' ? (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-slate-300 font-bold">
+                          Select Rental Owner (from Trips) *
+                        </label>
+                        <span className="text-[10px] text-blue-400 font-mono">
+                          {availableRentalOwners.length} pending
+                        </span>
+                      </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-slate-300 font-bold">
-                    {payeeType === 'RENTAL_OWNER' ? 'Net Amount to Pay (₹) *' : 'Amount to Pay (₹) *'}
-                  </label>
-                  {payeeType === 'RENTAL_OWNER' && (
-                    <span className="text-[10px] text-amber-400 font-mono">
-                      (Trip Rent - Diesel deducted)
-                    </span>
+                      {availableRentalOwners.length > 0 ? (
+                        <select
+                          required
+                          value={vendorName}
+                          onChange={(e) => handleSelectRentalOwner(e.target.value)}
+                          className="w-full px-3 py-2.5 bg-[#162032] border border-[#1E293B] focus:border-blue-500 rounded-xl text-white outline-none cursor-pointer font-medium"
+                        >
+                          <option value="">-- Choose Owner from Haulage Trips --</option>
+                          {availableRentalOwners.map((owner) => {
+                            const details: string[] = [
+                              `Due: ₹${owner.remainingBalance.toLocaleString('en-IN')}`
+                            ];
+                            if (owner.alreadyPaid > 0) {
+                              details.push(`Paid: ₹${owner.alreadyPaid.toLocaleString('en-IN')}`);
+                            }
+                            if (owner.dieselCost > 0) {
+                              details.push(`Diesel: -₹${owner.dieselCost.toLocaleString('en-IN')}`);
+                            }
+                            return (
+                              <option key={owner.ownerName} value={owner.ownerName}>
+                                {owner.ownerName} ({owner.vehicleNumbers.join('/') || 'Vehicles'}) — {owner.tripCount} trips ({details.join(' | ')})
+                              </option>
+                            );
+                          })}
+                        </select>
+                      ) : rentalOwners.length > 0 ? (
+                        <div className="px-3 py-2.5 bg-emerald-950/30 border border-emerald-700/50 rounded-xl text-emerald-300 text-xs font-medium">
+                          All rental owners for {activeSiteName} are fully paid / cleared.
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          required
+                          placeholder="Type owner name"
+                          value={vendorName}
+                          onChange={(e) => setVendorName(e.target.value)}
+                          className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-white outline-none"
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-slate-300 font-bold mb-1">
+                        Vendor / Quarry Supplier Name *
+                      </label>
+                      <input
+                        type="text"
+                        list="vendor-adv-list"
+                        required
+                        placeholder="e.g. MBB CRUSHER / GIRGOANKAR"
+                        value={vendorName}
+                        onChange={(e) => setVendorName(e.target.value)}
+                        className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-white outline-none"
+                      />
+                      <datalist id="vendor-adv-list">
+                        {savedVendors.map((v, i) => (
+                          <option key={i} value={v} />
+                        ))}
+                      </datalist>
+                    </div>
                   )}
-                </div>
-                <input
-                  type="number"
-                  min="0"
-                  required
-                  placeholder="0.00"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-amber-400 font-mono font-bold outline-none"
-                />
-              </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-slate-300 font-bold">
+                        {payeeType === 'RENTAL_OWNER' ? 'Net Amount to Pay (₹) *' : 'Amount to Pay (₹) *'}
+                      </label>
+                      {payeeType === 'RENTAL_OWNER' && (
+                        <span className="text-[10px] text-amber-400 font-mono">
+                          (Trip Rent - Diesel deducted)
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      required
+                      placeholder="0.00"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-amber-400 font-mono font-bold outline-none"
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -830,20 +1082,22 @@ export const VendorAdvancesModule: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">Remarks</label>
-                <input
-                  type="text"
-                  placeholder={
-                    payeeType === 'RENTAL_OWNER'
-                      ? 'e.g. Rent payment for tipper trips'
-                      : 'e.g. GSB supply advance payment'
-                  }
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-white outline-none"
-                />
-              </div>
+              {!isMultiRentalMode && (
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">Remarks</label>
+                  <input
+                    type="text"
+                    placeholder={
+                      payeeType === 'RENTAL_OWNER'
+                        ? 'e.g. Rent payment for tipper trips'
+                        : 'e.g. GSB supply advance payment'
+                    }
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#162032] border border-[#1E293B] rounded-xl text-white outline-none"
+                  />
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[#1E293B]">
                 <button
@@ -861,7 +1115,11 @@ export const VendorAdvancesModule: React.FC = () => {
                       : 'bg-amber-600 hover:bg-amber-500'
                   }`}
                 >
-                  {editingId ? 'Update Record' : 'Save Payment'}
+                  {editingId
+                    ? 'Update Record'
+                    : isMultiRentalMode && validMultiRows.length > 1
+                      ? `Save ${validMultiRows.length} Payments`
+                      : 'Save Payment'}
                 </button>
               </div>
             </form>
