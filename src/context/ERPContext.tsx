@@ -69,8 +69,10 @@ export interface ManagedUser extends User {
 }
 
 const STORAGE_USERS_KEY = 'PAVETRACK_AUTHORIZED_PERSONNEL_V2';
+const LEGACY_USERS_KEY = 'CONSTRUCTION_PRO_ERP_STORAGE_V7_USER_ACCOUNTS';
 const STORAGE_SESSION_KEY = 'PAVETRACK_ACTIVE_SESSION_V2';
 
+// Change username/password here if you want a different default admin account
 const DEFAULT_MANAGED_USERS: ManagedUser[] = [
   {
     id: 'usr-1',
@@ -115,7 +117,7 @@ interface ERPContextType {
   setAppDomain: (domain: AppDomainType) => void;
 
   usersList: ManagedUser[];
-  addManagedUser: (user: Omit<ManagedUser, 'id'>) => void;
+  addManagedUser: (user: Omit<ManagedUser, 'id'> & { id?: string }) => void;
   updateManagedUser: (id: string, user: Partial<ManagedUser>) => void;
   deleteManagedUser: (id: string) => void;
 
@@ -231,20 +233,61 @@ const safeGetJSON = <T,>(key: string, fallback: T): T => {
   }
 };
 
-export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // 1. Registered User Accounts
-  const [usersList, setUsersList] = useState<ManagedUser[]>(() => {
-    const saved = safeGetJSON(STORAGE_USERS_KEY, null);
-    if (saved && Array.isArray(saved) && saved.length > 0) {
-      return saved;
+const normalizeManagedUser = (u: any): ManagedUser => {
+  const cleanUsername = String(u.username || (u.email ? u.email.split('@')[0] : 'user'))
+    .trim()
+    .toLowerCase();
+  const displayName = String(u.fullName || u.name || cleanUsername || 'User').trim();
+  const cleanPassword =
+    typeof u.password === 'string' && u.password.trim().length > 0 ? u.password.trim() : undefined;
+
+  return {
+    ...u,
+    id: u.id || `usr-${Math.random().toString(36).substring(2, 7)}`,
+    fullName: displayName,
+    name: displayName,
+    username: cleanUsername,
+    password: cleanPassword,
+    email: u.email || `${cleanUsername}@erp.internal`,
+    role: u.role || 'SITE_SUPERVISOR',
+    allowedScope: u.allowedScope || 'BOTH_ROAD_AND_BUILDING',
+    department: u.department || 'Operations',
+    status: u.status || 'Active'
+  };
+};
+
+const parseStoredUsers = (key: string): ManagedUser[] | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.map(normalizeManagedUser);
     }
-    return safeGetJSON(LOCAL_STORAGE_KEY + '_USER_ACCOUNTS', DEFAULT_MANAGED_USERS);
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  // 1. Registered User Accounts (falls back cleanly across both storage keys and defaults)
+  const [usersList, setUsersList] = useState<ManagedUser[]>(() => {
+    const fromPrimary = parseStoredUsers(STORAGE_USERS_KEY);
+    if (fromPrimary) return fromPrimary;
+
+    const fromLegacy = parseStoredUsers(LEGACY_USERS_KEY);
+    if (fromLegacy) return fromLegacy;
+
+    return DEFAULT_MANAGED_USERS;
   });
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(usersList));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_USER_ACCOUNTS', JSON.stringify(usersList));
+      const serialized = JSON.stringify(usersList);
+      localStorage.setItem(STORAGE_USERS_KEY, serialized);
+      localStorage.setItem(LEGACY_USERS_KEY, serialized);
     } catch (err) {
       console.error(err);
     }
@@ -322,37 +365,49 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // 4. Login & Logout
   const login = (username: string, password?: string): { success: boolean; message?: string; user?: ManagedUser } => {
-    const cleanUser = username.trim().toLowerCase();
+    const cleanUser = (username || '').trim().toLowerCase();
     const cleanPass = (password || '').trim();
 
-    let currentStoredUsers: ManagedUser[] = usersList;
-    try {
-      const live = localStorage.getItem(STORAGE_USERS_KEY);
-      if (live) currentStoredUsers = JSON.parse(live);
-    } catch {}
+    if (!cleanUser) {
+      return { success: false, message: 'Please enter a username.' };
+    }
 
-    const matchedUser = currentStoredUsers.find(
-      (u) =>
-        (u.username && u.username.toLowerCase() === cleanUser) ||
-        (u.email && u.email.toLowerCase() === cleanUser) ||
-        (u.name && u.name.toLowerCase() === cleanUser) ||
-        (u.fullName && u.fullName.toLowerCase() === cleanUser)
-    );
+    // Never allow an empty/corrupt localStorage key to wipe out fallback users during login
+    const currentStoredUsers: ManagedUser[] =
+      parseStoredUsers(STORAGE_USERS_KEY) ||
+      parseStoredUsers(LEGACY_USERS_KEY) ||
+      (usersList.length > 0 ? usersList.map(normalizeManagedUser) : DEFAULT_MANAGED_USERS);
+
+    const matchedUser = currentStoredUsers.find((u) => {
+      const uName = String(u.username || '').trim().toLowerCase();
+      const uEmail = String(u.email || '').trim().toLowerCase();
+      const uDisplay = String(u.name || '').trim().toLowerCase();
+      const uFull = String(u.fullName || '').trim().toLowerCase();
+      return (
+        uName === cleanUser ||
+        uEmail === cleanUser ||
+        uDisplay === cleanUser ||
+        uFull === cleanUser
+      );
+    });
 
     if (!matchedUser) {
       return { success: false, message: 'User not registered. Please contact administrator.' };
     }
 
-    const isInactive = matchedUser.status === 'Inactive' || matchedUser.status === 'INACTIVE';
-    if (isInactive) {
+    const normalizedStatus = String(matchedUser.status || 'Active').trim().toUpperCase();
+    if (normalizedStatus === 'INACTIVE') {
       return { success: false, message: 'Your account is deactivated. Contact administrator.' };
     }
 
-    if (matchedUser.password && cleanPass !== matchedUser.password) {
+    const storedPassword = String(matchedUser.password || '').trim();
+    if (storedPassword && cleanPass !== storedPassword) {
       return { success: false, message: 'Incorrect password. Please try again.' };
     }
 
-    const scope = matchedUser.allowedScope || (matchedUser.role === 'SUPER_ADMIN' ? 'BOTH_ROAD_AND_BUILDING' : 'ROAD_ONLY');
+    const scope =
+      matchedUser.allowedScope ||
+      (matchedUser.role === 'SUPER_ADMIN' ? 'BOTH_ROAD_AND_BUILDING' : 'ROAD_ONLY');
 
     const usr: User & { allowedScope?: AllowedModuleScope; fullName?: string; username?: string } = {
       id: matchedUser.id,
@@ -391,18 +446,59 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     sessionStorage.removeItem('CONSTRUCTION_PRO_SITE_CHOSEN_SESSION');
   };
 
-  const addManagedUser = (userData: Omit<ManagedUser, 'id'>) => {
-    const newUser: ManagedUser = {
+  const addManagedUser = (userData: Omit<ManagedUser, 'id'> & { id?: string }) => {
+    const normalized = normalizeManagedUser({
       ...userData,
-      id: `usr-${Date.now().toString().slice(-4)}`
-    };
-    setUsersList((prev) => [newUser, ...prev]);
+      id: userData.id || `usr-${Date.now().toString().slice(-4)}`
+    });
+    setUsersList((prev) => {
+      const exists = prev.some(
+        (u) => u.id === normalized.id || u.username.trim().toLowerCase() === normalized.username
+      );
+      if (exists) return prev;
+      return [normalized, ...prev];
+    });
   };
 
   const updateManagedUser = (id: string, updated: Partial<ManagedUser>) => {
     setUsersList((prev) =>
-      prev.map((u) => (u.id === id ? { ...u, ...updated } : u))
+      prev.map((u) => {
+        if (u.id !== id) return u;
+        const nextPassword =
+          typeof updated.password === 'string' && updated.password.trim()
+            ? updated.password.trim()
+            : u.password;
+        const nextUsername =
+          typeof updated.username === 'string' && updated.username.trim()
+            ? updated.username.trim().toLowerCase()
+            : u.username;
+        return {
+          ...u,
+          ...updated,
+          username: nextUsername,
+          password: nextPassword
+        };
+      })
     );
+
+    if (currentUser?.id === id) {
+      const mergedSession = {
+        ...currentUser,
+        name: updated.fullName || updated.name || currentUser.name,
+        fullName: updated.fullName || updated.name || currentUser.fullName,
+        username:
+          typeof updated.username === 'string' && updated.username.trim()
+            ? updated.username.trim().toLowerCase()
+            : currentUser.username,
+        role: (updated.role || currentUser.role) as any,
+        allowedScope: updated.allowedScope || currentUser.allowedScope
+      };
+      setCurrentUser(mergedSession);
+      if (updated.role) setUserRole(updated.role as any);
+      try {
+        sessionStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(mergedSession));
+      } catch {}
+    }
   };
 
   const deleteManagedUser = (id: string) => {
