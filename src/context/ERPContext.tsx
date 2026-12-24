@@ -571,8 +571,9 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   );
 
   const [vehicleTrips, setVehicleTrips] = useState<VehicleTrip[]>(() => {
-    const saved = safeGetJSON(LOCAL_STORAGE_KEY + '_TRIPS', INITIAL_HAULAGE_TRIPS);
-    return Array.isArray(saved) && saved.length > 0 ? saved : INITIAL_HAULAGE_TRIPS;
+    const fallback = INITIAL_HAULAGE_TRIPS as unknown as VehicleTrip[];
+    const saved = safeGetJSON<VehicleTrip[]>(LOCAL_STORAGE_KEY + '_TRIPS', fallback);
+    return Array.isArray(saved) && saved.length > 0 ? saved : fallback;
   });
 
   const [machinery, setMachinery] = useState<MachineryRecord[]>(() =>
@@ -598,8 +599,9 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   );
 
   const [dieselLogs, setDieselLogs] = useState<DieselLog[]>(() => {
-    const saved = safeGetJSON(LOCAL_STORAGE_KEY + '_DIESEL_LOGS', INITIAL_DIESEL_LOGS_SAMPLE);
-    return Array.isArray(saved) && saved.length > 0 ? saved : INITIAL_DIESEL_LOGS_SAMPLE;
+    const fallback = INITIAL_DIESEL_LOGS_SAMPLE as unknown as DieselLog[];
+    const saved = safeGetJSON<DieselLog[]>(LOCAL_STORAGE_KEY + '_DIESEL_LOGS', fallback);
+    return Array.isArray(saved) && saved.length > 0 ? saved : fallback;
   });
 
   const [workers, setWorkers] = useState<Worker[]>(() =>
@@ -1318,10 +1320,10 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setMaterials(INITIAL_MATERIALS);
     setStockLedger(INITIAL_STOCK_LEDGER);
     setConsumptionRecords(INITIAL_CONSUMPTION_RECORDS);
-    setVehicleTrips(INITIAL_HAULAGE_TRIPS);
+    setVehicleTrips(INITIAL_HAULAGE_TRIPS as unknown as VehicleTrip[]);
     setMachinery([]);
     setMachineryLogs(INITIAL_MACHINERY_LOGS);
-    setDieselLogs(INITIAL_DIESEL_LOGS_SAMPLE);
+    setDieselLogs(INITIAL_DIESEL_LOGS_SAMPLE as unknown as DieselLog[]);
     setWorkers(INITIAL_WORKERS);
     setAttendanceRecords(INITIAL_ATTENDANCE);
     setRoadProductions(INITIAL_ROAD_PRODUCTION);
