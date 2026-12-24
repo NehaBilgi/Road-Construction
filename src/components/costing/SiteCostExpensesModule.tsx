@@ -56,28 +56,32 @@ export const SiteCostExpensesModule: React.FC = () => {
   const currentActiveSite = siteSheets.find((s: any) => s.siteId === selectedSiteId);
   const activeSiteName = currentActiveSite?.siteName || siteSheets[0]?.siteName || 'SINDAGI - ALMEL ROAD';
 
+  const isFakeSampleExpense = (e: any) =>
+    e &&
+    e.id === 'EXP-101' &&
+    e.title === 'Weekly Labor Payout' &&
+    e.vendor === 'Local Contractor' &&
+    e.date === '2026-08-19' &&
+    Number(e.amount) === 45000;
+
+  const stripFakeSampleExpenses = (list: SiteExpenseVoucher[]): SiteExpenseVoucher[] =>
+    list.filter((e) => !isFakeSampleExpense(e));
+
   // Storage States
   const [expenses, setExpenses] = useState<SiteExpenseVoucher[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_EXPENSES_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-      const initialSample: SiteExpenseVoucher[] = [
-        {
-          id: 'EXP-101',
-          date: '2026-08-19',
-          siteName: activeSiteName,
-          title: 'Weekly Labor Payout',
-          vendor: 'Local Contractor',
-          category: 'Labor/Wages',
-          amount: 45000,
-          status: 'Paid'
+        if (Array.isArray(parsed)) {
+          const cleaned = stripFakeSampleExpenses(parsed);
+          if (cleaned.length !== parsed.length) {
+            localStorage.setItem(STORAGE_EXPENSES_KEY, JSON.stringify(cleaned));
+          }
+          return cleaned;
         }
-      ];
-      localStorage.setItem(STORAGE_EXPENSES_KEY, JSON.stringify(initialSample));
-      return initialSample;
+      }
+      return [];
     } catch {
       return [];
     }
@@ -86,20 +90,50 @@ export const SiteCostExpensesModule: React.FC = () => {
   const [trips, setTrips] = useState<any[]>([]);
   const [diesel, setDiesel] = useState<any[]>([]);
 
-  // Load external module data for cross-linking
-  useEffect(() => {
-    try {
-      const savedTrips = localStorage.getItem(STORAGE_HAULAGE_KEY);
-      if (savedTrips) setTrips(JSON.parse(savedTrips));
+  const cloudSyncExpensesRef = React.useRef(false);
 
-      const savedDiesel = localStorage.getItem(STORAGE_DIESEL_KEY);
-      if (savedDiesel) setDiesel(JSON.parse(savedDiesel));
-    } catch (e) {
-      console.error('Error loading external data', e);
-    }
+  // Load external module data for cross-linking & live cloud sync
+  useEffect(() => {
+    const reload = () => {
+      try {
+        const savedExpenses = localStorage.getItem(STORAGE_EXPENSES_KEY);
+        if (savedExpenses) {
+          const parsed = JSON.parse(savedExpenses);
+          if (Array.isArray(parsed)) {
+            const cleaned = stripFakeSampleExpenses(parsed);
+            if (cleaned.length === parsed.length) {
+              cloudSyncExpensesRef.current = true;
+            }
+            setExpenses(cleaned);
+          }
+        }
+
+        const savedTrips = localStorage.getItem(STORAGE_HAULAGE_KEY);
+        if (savedTrips) setTrips(JSON.parse(savedTrips));
+
+        const savedDiesel = localStorage.getItem(STORAGE_DIESEL_KEY);
+        if (savedDiesel) setDiesel(JSON.parse(savedDiesel));
+      } catch (e) {
+        console.error('Error loading external data', e);
+      }
+    };
+
+    reload();
+    window.addEventListener('storage', reload);
+    window.addEventListener('focus', reload);
+    window.addEventListener('construction-pro:cloud-sync', reload);
+    return () => {
+      window.removeEventListener('storage', reload);
+      window.removeEventListener('focus', reload);
+      window.removeEventListener('construction-pro:cloud-sync', reload);
+    };
   }, []);
 
   useEffect(() => {
+    if (cloudSyncExpensesRef.current) {
+      cloudSyncExpensesRef.current = false;
+      return;
+    }
     localStorage.setItem(STORAGE_EXPENSES_KEY, JSON.stringify(expenses));
   }, [expenses]);
 
