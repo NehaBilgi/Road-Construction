@@ -34,6 +34,8 @@ interface RentalOwnerSummary {
   dieselCost: number;
   dieselLitres: number;
   netRentPayable: number;
+  alreadyPaid: number;
+  remainingBalance: number;
   tripCount: number;
 }
 
@@ -210,6 +212,8 @@ export const VendorAdvancesModule: React.FC = () => {
             dieselCost: 0,
             dieselLitres: 0,
             netRentPayable: 0,
+            alreadyPaid: 0,
+            remainingBalance: 0,
             tripCount: 0
           };
         }
@@ -223,7 +227,7 @@ export const VendorAdvancesModule: React.FC = () => {
       }
     });
 
-    // Minus Diesel: Aggregate diesel logs for all vehicles owned by each owner
+    // Minus Diesel and Already Paid Advances: Aggregate per owner for the active site
     Object.values(summaryMap).forEach((summary) => {
       const upperVehicles = summary.vehicleNumbers.map((v) => v.toUpperCase());
 
@@ -243,16 +247,76 @@ export const VendorAdvancesModule: React.FC = () => {
         0
       );
 
+      // Sum payments already recorded for this exact owner on the active site
+      // (excluding the record currently being edited so its balance stays accurate).
+      const totalPaidForOwner = advances.reduce((sum, a) => {
+        if (editingId && a.id === editingId) return sum;
+        if ((a.payeeType || 'MATERIAL_VENDOR') !== 'RENTAL_OWNER') return sum;
+        const advSite = (a.siteName || '').trim().toLowerCase();
+        const matchSite = !activeSiteName || !advSite || advSite === activeSiteName.toLowerCase();
+        const matchOwner = (a.vendorName || '').trim() === summary.ownerName;
+        if (matchSite && matchOwner) {
+          return sum + (Number(a.amount) || 0);
+        }
+        return sum;
+      }, 0);
+
       summary.dieselCost = totalDieselCost;
       summary.dieselLitres = totalDieselLitres;
       // Net Amount after deducting Diesel
       summary.netRentPayable = Math.max(0, summary.grossRentAmount - totalDieselCost);
+      summary.alreadyPaid = totalPaidForOwner;
+      summary.remainingBalance = Math.max(
+        0,
+        Math.round((summary.netRentPayable - totalPaidForOwner) * 100) / 100
+      );
     });
 
     return Object.values(summaryMap);
-  }, [activeSiteName, isModalOpen]);
+  }, [activeSiteName, isModalOpen, advances, editingId]);
+
+  // Hide owners whose full net amount is already paid or cleared (remaining <= 0),
+  // while keeping the currently edited record's owner visible when editing.
+  const availableRentalOwners = useMemo(() => {
+    return rentalOwners.filter((owner) => {
+      if (editingId && owner.ownerName === vendorName) return true;
+      return owner.remainingBalance > 0;
+    });
+  }, [rentalOwners, editingId, vendorName]);
+
+  const cloudSyncAdvancesRef = React.useRef(false);
 
   useEffect(() => {
+    const handleCloudSync = (event: Event) => {
+      const keys = new Set((event as CustomEvent<{ keys?: string[] }>).detail?.keys || []);
+      try {
+        if (keys.has(STORAGE_VENDOR_ADVANCES_KEY)) {
+          const saved = localStorage.getItem(STORAGE_VENDOR_ADVANCES_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+              cloudSyncAdvancesRef.current = true;
+              setAdvances(parsed);
+            }
+          }
+        }
+        if (keys.has(STORAGE_VENDORS_KEY)) {
+          const savedV = localStorage.getItem(STORAGE_VENDORS_KEY);
+          if (savedV) setSavedVendors(JSON.parse(savedV));
+        }
+      } catch (e) {
+        console.error('Failed refreshing cloud-synced advances', e);
+      }
+    };
+    window.addEventListener('construction-pro:cloud-sync', handleCloudSync);
+    return () => window.removeEventListener('construction-pro:cloud-sync', handleCloudSync);
+  }, []);
+
+  useEffect(() => {
+    if (cloudSyncAdvancesRef.current) {
+      cloudSyncAdvancesRef.current = false;
+      return;
+    }
     try {
       localStorage.setItem(STORAGE_VENDOR_ADVANCES_KEY, JSON.stringify(advances));
       window.dispatchEvent(new Event('storage'));
@@ -332,19 +396,19 @@ export const VendorAdvancesModule: React.FC = () => {
     setVendorName(owner);
     const summary = rentalOwners.find((o) => o.ownerName === owner);
     if (summary) {
-      // Auto-set the NET Amount (Gross Rent MINUS Diesel)
-      setAmount(summary.netRentPayable > 0 ? summary.netRentPayable : '');
+      // Auto-set the remaining unpaid balance (Gross Rent - Diesel - Already Paid)
+      setAmount(summary.remainingBalance > 0 ? summary.remainingBalance : '');
 
       const vehList = summary.vehicleNumbers.join('/');
+      const parts: string[] = [];
+      parts.push(`Gross ₹${summary.grossRentAmount.toLocaleString('en-IN')}`);
       if (summary.dieselCost > 0) {
-        setRemarks(
-          `Net rent: Gross ₹${summary.grossRentAmount.toLocaleString('en-IN')} - Diesel ₹${summary.dieselCost.toLocaleString('en-IN')} (${summary.tripCount} trips, ${vehList})`
-        );
-      } else {
-        setRemarks(
-          `Rent payout for ${summary.tripCount} trip(s) [${vehList}]`
-        );
+        parts.push(`Diesel -₹${summary.dieselCost.toLocaleString('en-IN')}`);
       }
+      if (summary.alreadyPaid > 0) {
+        parts.push(`Paid -₹${summary.alreadyPaid.toLocaleString('en-IN')}`);
+      }
+      setRemarks(`Net rent: ${parts.join(' | ')} (${summary.tripCount} trips, ${vehList})`);
     }
   };
 
@@ -656,11 +720,11 @@ export const VendorAdvancesModule: React.FC = () => {
                       Select Rental Owner (from Trips) *
                     </label>
                     <span className="text-[10px] text-blue-400 font-mono">
-                      {rentalOwners.length} owners found
+                      {availableRentalOwners.length} pending
                     </span>
                   </div>
 
-                  {rentalOwners.length > 0 ? (
+                  {availableRentalOwners.length > 0 ? (
                     <select
                       required
                       value={vendorName}
@@ -668,12 +732,25 @@ export const VendorAdvancesModule: React.FC = () => {
                       className="w-full px-3 py-2.5 bg-[#162032] border border-[#1E293B] focus:border-blue-500 rounded-xl text-white outline-none cursor-pointer font-medium"
                     >
                       <option value="">-- Choose Owner from Haulage Trips --</option>
-                      {rentalOwners.map((owner) => (
-                        <option key={owner.ownerName} value={owner.ownerName}>
-                          {owner.ownerName} ({owner.vehicleNumbers.join('/') || 'Vehicles'}) — {owner.tripCount} trips {owner.dieselCost > 0 ? `(Net: ₹${owner.netRentPayable.toLocaleString('en-IN')} | Diesel: -₹${owner.dieselCost.toLocaleString('en-IN')})` : `(₹${owner.netRentPayable.toLocaleString('en-IN')})`}
-                        </option>
-                      ))}
+                      {availableRentalOwners.map((owner) => {
+                        const details: string[] = [`Due: ₹${owner.remainingBalance.toLocaleString('en-IN')}`];
+                        if (owner.alreadyPaid > 0) {
+                          details.push(`Paid: ₹${owner.alreadyPaid.toLocaleString('en-IN')}`);
+                        }
+                        if (owner.dieselCost > 0) {
+                          details.push(`Diesel: -₹${owner.dieselCost.toLocaleString('en-IN')}`);
+                        }
+                        return (
+                          <option key={owner.ownerName} value={owner.ownerName}>
+                            {owner.ownerName} ({owner.vehicleNumbers.join('/') || 'Vehicles'}) — {owner.tripCount} trips ({details.join(' | ')})
+                          </option>
+                        );
+                      })}
                     </select>
+                  ) : rentalOwners.length > 0 ? (
+                    <div className="px-3 py-2.5 bg-emerald-950/30 border border-emerald-700/50 rounded-xl text-emerald-300 text-xs font-medium">
+                      All rental owners for {activeSiteName} are fully paid / cleared.
+                    </div>
                   ) : (
                     <input
                       type="text"
