@@ -54,6 +54,7 @@ import {
   INITIAL_DIESEL_LOGS_SAMPLE,
   INITIAL_SITE_EXPENSES_SAMPLE
 } from '../data/initialData';
+import { CLOUD_SYNC_EVENT, markNextSaveAsReplace } from '../lib/cloudStorage';
 
 export type AllowedModuleScope = 'ROAD_ONLY' | 'BUILDING_ONLY' | 'BOTH_ROAD_AND_BUILDING';
 export type AppDomainType = 'ROAD' | 'BUILDING' | 'BOTH';
@@ -660,61 +661,156 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
-  useEffect(() => {
+  const saveKeySafe = (key: string, value: unknown) => {
     try {
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_PROJECTS', JSON.stringify(projects));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_ROAD_SECTIONS', JSON.stringify(roadSections));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_BUILDING_FLOORS', JSON.stringify(buildingFloors));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_MATERIALS', JSON.stringify(materials));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_STOCK_LEDGER', JSON.stringify(stockLedger));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_CONSUMPTION', JSON.stringify(consumptionRecords));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_TRIPS', JSON.stringify(vehicleTrips));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_MACHINERY', JSON.stringify(machinery));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_MACHINERY_LOGS', JSON.stringify(machineryLogs));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_DIESEL_LOGS', JSON.stringify(dieselLogs));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_WORKERS', JSON.stringify(workers));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_ATTENDANCE', JSON.stringify(attendanceRecords));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_ROAD_PROD', JSON.stringify(roadProductions));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_BLDG_PROD', JSON.stringify(buildingProductions));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_BOQ', JSON.stringify(boqItems));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_MEASUREMENTS', JSON.stringify(measurements));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_BBS', JSON.stringify(bbsItems));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_NOTIFS', JSON.stringify(notifications));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_AUDIT', JSON.stringify(auditLogs));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_SITE_SHEETS', JSON.stringify(siteSheets));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_SITE_EXPENSES', JSON.stringify(siteExpenses));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_SELECTED_PROJ', JSON.stringify(selectedProjectId));
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_SELECTED_SITE', JSON.stringify(selectedSiteId));
-      localStorage.setItem(DELETED_SITES_KEY, JSON.stringify(deletedSiteIds));
+      localStorage.setItem(key, JSON.stringify(value));
     } catch (e) {
-      console.error('Failed to sync to localStorage', e);
+      console.error(`Failed to sync ${key} to localStorage`, e);
     }
-  }, [
-    projects,
-    roadSections,
-    buildingFloors,
-    materials,
-    stockLedger,
-    consumptionRecords,
-    vehicleTrips,
-    machinery,
-    machineryLogs,
-    dieselLogs,
-    workers,
-    attendanceRecords,
-    roadProductions,
-    buildingProductions,
-    boqItems,
-    measurements,
-    bbsItems,
-    notifications,
-    auditLogs,
-    siteSheets,
-    siteExpenses,
-    selectedProjectId,
-    selectedSiteId,
-    deletedSiteIds
-  ]);
+  };
+
+  // Track keys updated directly from cloud so the matching persistence effect
+  // does not echo the exact same snapshot back to localStorage/Supabase.
+  const cloudUpdatedKeysRef = React.useRef<Set<string>>(new Set());
+
+  const persistIfLocal = (key: string, value: unknown) => {
+    if (cloudUpdatedKeysRef.current.has(key)) {
+      cloudUpdatedKeysRef.current.delete(key);
+      return;
+    }
+    saveKeySafe(key, value);
+  };
+
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_PROJECTS', projects), [projects]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_ROAD_SECTIONS', roadSections), [roadSections]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_BUILDING_FLOORS', buildingFloors), [buildingFloors]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_MATERIALS', materials), [materials]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_STOCK_LEDGER', stockLedger), [stockLedger]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_CONSUMPTION', consumptionRecords), [consumptionRecords]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_TRIPS', vehicleTrips), [vehicleTrips]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_MACHINERY', machinery), [machinery]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_MACHINERY_LOGS', machineryLogs), [machineryLogs]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_DIESEL_LOGS', dieselLogs), [dieselLogs]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_WORKERS', workers), [workers]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_ATTENDANCE', attendanceRecords), [attendanceRecords]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_ROAD_PROD', roadProductions), [roadProductions]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_BLDG_PROD', buildingProductions), [buildingProductions]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_BOQ', boqItems), [boqItems]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_MEASUREMENTS', measurements), [measurements]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_BBS', bbsItems), [bbsItems]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_NOTIFS', notifications), [notifications]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_AUDIT', auditLogs), [auditLogs]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_SITE_SHEETS', siteSheets), [siteSheets]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_SITE_EXPENSES', siteExpenses), [siteExpenses]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_SELECTED_PROJ', selectedProjectId), [selectedProjectId]);
+  useEffect(() => persistIfLocal(LOCAL_STORAGE_KEY + '_SELECTED_SITE', selectedSiteId), [selectedSiteId]);
+  useEffect(() => persistIfLocal(DELETED_SITES_KEY, deletedSiteIds), [deletedSiteIds]);
+
+  // Apply remote updates pushed via Supabase Realtime, focus refresh, or polling
+  useEffect(() => {
+    const applyCloudKeys = (changedKeys: string[]) => {
+      const keySet = new Set(changedKeys);
+      const purged: string[] = safeGetJSON(DELETED_SITES_KEY, []);
+
+      const markAndRun = (key: string, updater: () => void) => {
+        if (!keySet.has(key)) return;
+        cloudUpdatedKeysRef.current.add(key);
+        updater();
+      };
+
+      markAndRun(DELETED_SITES_KEY, () => setDeletedSiteIds(purged));
+
+      if (keySet.has(LOCAL_STORAGE_KEY + '_PROJECTS') || keySet.has(DELETED_SITES_KEY)) {
+        cloudUpdatedKeysRef.current.add(LOCAL_STORAGE_KEY + '_PROJECTS');
+        const nextProjects: Project[] = safeGetJSON(LOCAL_STORAGE_KEY + '_PROJECTS', INITIAL_PROJECTS);
+        setProjects(
+          nextProjects.map((p) => ({
+            ...p,
+            sites: (p.sites || []).filter((s) => !purged.includes(s.id))
+          }))
+        );
+      }
+
+      if (keySet.has(LOCAL_STORAGE_KEY + '_SITE_SHEETS') || keySet.has(DELETED_SITES_KEY)) {
+        cloudUpdatedKeysRef.current.add(LOCAL_STORAGE_KEY + '_SITE_SHEETS');
+        const nextSheets: SiteMatrixSheet[] = safeGetJSON(LOCAL_STORAGE_KEY + '_SITE_SHEETS', INITIAL_SITE_SHEETS);
+        const filtered = nextSheets.filter((s) => !purged.includes(s.siteId));
+        setSiteSheets(filtered);
+        setSelectedSiteId((curr) => {
+          if (curr && filtered.some((s) => s.siteId === curr)) return curr;
+          return filtered[0]?.siteId || '';
+        });
+      }
+
+      markAndRun(LOCAL_STORAGE_KEY + '_ROAD_SECTIONS', () =>
+        setRoadSections(safeGetJSON(LOCAL_STORAGE_KEY + '_ROAD_SECTIONS', INITIAL_ROAD_SECTIONS))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_BUILDING_FLOORS', () =>
+        setBuildingFloors(safeGetJSON(LOCAL_STORAGE_KEY + '_BUILDING_FLOORS', INITIAL_BUILDING_FLOORS))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_MATERIALS', () =>
+        setMaterials(safeGetJSON(LOCAL_STORAGE_KEY + '_MATERIALS', INITIAL_MATERIALS))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_STOCK_LEDGER', () =>
+        setStockLedger(safeGetJSON(LOCAL_STORAGE_KEY + '_STOCK_LEDGER', INITIAL_STOCK_LEDGER))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_CONSUMPTION', () =>
+        setConsumptionRecords(safeGetJSON(LOCAL_STORAGE_KEY + '_CONSUMPTION', INITIAL_CONSUMPTION_RECORDS))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_TRIPS', () =>
+        setVehicleTrips(safeGetJSON(LOCAL_STORAGE_KEY + '_TRIPS', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_MACHINERY', () =>
+        setMachinery(safeGetJSON(LOCAL_STORAGE_KEY + '_MACHINERY', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_MACHINERY_LOGS', () =>
+        setMachineryLogs(safeGetJSON(LOCAL_STORAGE_KEY + '_MACHINERY_LOGS', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_DIESEL_LOGS', () =>
+        setDieselLogs(safeGetJSON(LOCAL_STORAGE_KEY + '_DIESEL_LOGS', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_WORKERS', () =>
+        setWorkers(safeGetJSON(LOCAL_STORAGE_KEY + '_WORKERS', INITIAL_WORKERS))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_ATTENDANCE', () =>
+        setAttendanceRecords(safeGetJSON(LOCAL_STORAGE_KEY + '_ATTENDANCE', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_ROAD_PROD', () =>
+        setRoadProductions(safeGetJSON(LOCAL_STORAGE_KEY + '_ROAD_PROD', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_BLDG_PROD', () =>
+        setBuildingProductions(safeGetJSON(LOCAL_STORAGE_KEY + '_BLDG_PROD', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_BOQ', () =>
+        setBOQItems(safeGetJSON(LOCAL_STORAGE_KEY + '_BOQ', INITIAL_BOQ))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_MEASUREMENTS', () =>
+        setMeasurements(safeGetJSON(LOCAL_STORAGE_KEY + '_MEASUREMENTS', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_BBS', () =>
+        setBBSItems(safeGetJSON(LOCAL_STORAGE_KEY + '_BBS', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_NOTIFS', () =>
+        setNotifications(safeGetJSON(LOCAL_STORAGE_KEY + '_NOTIFS', []))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_AUDIT', () =>
+        setAuditLogs(safeGetJSON(LOCAL_STORAGE_KEY + '_AUDIT', INITIAL_AUDIT_LOGS))
+      );
+      markAndRun(LOCAL_STORAGE_KEY + '_SITE_EXPENSES', () =>
+        setSiteExpenses(safeGetJSON(LOCAL_STORAGE_KEY + '_SITE_EXPENSES', []))
+      );
+    };
+
+    const onCloudSync = (event: Event) => {
+      const detail = (event as CustomEvent<{ keys?: string[] }>).detail;
+      if (detail?.keys && Array.isArray(detail.keys) && detail.keys.length > 0) {
+        applyCloudKeys(detail.keys);
+      }
+    };
+
+    window.addEventListener(CLOUD_SYNC_EVENT, onCloudSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onCloudSync);
+  }, []);
 
   const addAuditLog = (
     module: string,
@@ -878,9 +974,13 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       supervisor: input.supervisor
     };
 
-    setProjects((prev) =>
-      prev.map((p) => (p.id === targetProjId ? { ...p, sites: [...p.sites, newSite] } : p))
-    );
+    setProjects((prev) => {
+      const updated = prev.map((p) => (p.id === targetProjId ? { ...p, sites: [...p.sites, newSite] } : p));
+      saveKeySafe(LOCAL_STORAGE_KEY + '_PROJECTS', updated);
+      return updated;
+    });
+
+    const resolvedType = (input.projectType || input.category || 'ROAD').toUpperCase() === 'BUILDING' ? 'BUILDING' : 'ROAD';
 
     const newSheet: any = {
       siteId: newSiteId,
@@ -889,8 +989,8 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       supervisor: input.supervisor,
       startChainageKm: input.startChainageKm || 0,
       endChainageKm: input.endChainageKm || 0,
-      projectType: input.projectType || input.category || 'ROAD',
-      category: input.category || input.projectType || 'ROAD',
+      projectType: resolvedType,
+      category: resolvedType,
       buildingFloors: input.buildingFloors || '',
       monthTitle: 'AUGUST',
       year: 2026,
@@ -898,7 +998,11 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       tabs: []
     };
 
-    setSiteSheets((prev) => [...prev, newSheet]);
+    setSiteSheets((prev) => {
+      const updated = [...prev, newSheet];
+      saveKeySafe(LOCAL_STORAGE_KEY + '_SITE_SHEETS', updated);
+      return updated;
+    });
     setSelectedSiteId(newSiteId);
     return newSiteId;
   };
@@ -1201,6 +1305,11 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const resetToSampleData = () => {
+    markNextSaveAsReplace([
+      DELETED_SITES_KEY,
+      LOCAL_STORAGE_KEY + '_PROJECTS',
+      LOCAL_STORAGE_KEY + '_SITE_SHEETS'
+    ]);
     localStorage.removeItem(DELETED_SITES_KEY);
     setDeletedSiteIds([]);
     setProjects(INITIAL_PROJECTS);
