@@ -7,13 +7,15 @@ interface Props {
   onClose: () => void;
   onSuccess?: (newSiteId: string) => void;
   siteIdToEdit?: string; // Optional: Pass siteId if editing/deleting existing site
+  projectType?: 'ROAD' | 'BUILDING';
 }
 
 export const CreateRoadSiteModal: React.FC<Props> = ({
   isOpen,
   onClose,
   onSuccess,
-  siteIdToEdit
+  siteIdToEdit,
+  projectType = 'ROAD'
 }) => {
   const { addRoadSiteSection, deleteSite, projects, selectedSiteId } = useERP();
 
@@ -35,7 +37,9 @@ export const CreateRoadSiteModal: React.FC<Props> = ({
       endChainageKm: km,
       location: status === 'Active' ? 'Active Site Stretch' : 'Inactive Stretch',
       supervisor: 'Site Incharge',
-      vehicles: ['8797', '7352', '7353', '9579', '9580']
+      vehicles: ['8797', '7352', '7353', '9579', '9580'],
+      projectType,
+      category: projectType
     });
 
     if (onSuccess) {
