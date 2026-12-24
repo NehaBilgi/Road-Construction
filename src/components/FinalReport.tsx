@@ -154,10 +154,7 @@ export const FinalReport: React.FC = () => {
   // Normalized Expenses Data
   const normalizedExpenses: ExpenseRecord[] = useMemo(() => {
     if (storedExpenses.length === 0) {
-      return [
-        { id: 'EXP-801', date: '2026-10-06', siteName: 'Mulwad Bypass (Ch. 12+400)', category: 'LABOR', description: 'Daily manual labor gang for camber lining & rolling', amount: 4800, paidTo: 'Gang Mestri Shankar', paymentMode: 'CASH', voucherNumber: 'V-1044' },
-        { id: 'EXP-802', date: '2026-10-06', siteName: 'Mulwad Bypass (Ch. 12+400)', category: 'REPAIR', description: 'Hydraulic hose replacement for Grader CAT 120K', amount: 3650, paidTo: 'Karnataka Hydraulics', paymentMode: 'UPI', voucherNumber: 'V-1045' }
-      ];
+      return [];
     }
     return storedExpenses.map((e, idx) => ({
       id: e?.id || `EXP-${idx + 801}`,
